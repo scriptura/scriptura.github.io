@@ -88,7 +88,7 @@
  * navigator.serviceWorker.addEventListener('message', handler)
  */
 
-const CACHE_NAME = 'v110'
+const CACHE_NAME = 'v111'
 const MEDIA_CACHE_NAME = `media-${CACHE_NAME}`
 const OFFLINE_URL = '/offline.html'
 
