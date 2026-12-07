@@ -29,7 +29,7 @@ const WASM_URL = `${APP_ROOT}liturgical_calendar_wasm.wasm`
 const CALENDARS = [
   {
     id: 'generale',
-    label: 'Général',
+    label: 'Generale',
     kald: 'romanus_generale.kald',
     lits: {
       la: 'romanus_generale_la.lits',
@@ -39,7 +39,7 @@ const CALENDARS = [
   },
   {
     id: 'galliae',
-    label: 'France',
+    label: 'Conferentiarum Galliae',
     kald: 'romanus_conferentiarum_galliae.kald',
     lits: {
       la: 'romanus_conferentiarum_galliae_la.lits',
@@ -49,7 +49,7 @@ const CALENDARS = [
   },
   {
     id: 'sancti-stephani',
-    label: 'Saint-Étienne',
+    label: 'Dioecesana Sancti-Stephani',
     kald: 'romanus_dioecesana_sancti_stephani.kald',
     lits: {
       la: 'romanus_dioecesana_sancti_stephani_la.lits',
@@ -60,9 +60,9 @@ const CALENDARS = [
 ]
 
 const LITS_VARIANTS = [
-  { id: 'la', label: 'LA', locale: 'la' },
-  { id: 'fr_FR', label: 'FR', locale: 'fr-FR' },
-  { id: 'en_EN', label: 'EN', locale: 'en-GB' },
+  { id: 'la', label: 'La', locale: 'la' },
+  { id: 'fr_FR', label: 'Fr', locale: 'fr-FR' },
+  { id: 'en_EN', label: 'En', locale: 'en-GB' },
 ]
 
 const DEFAULT_CALENDAR_ID = 'generale'

@@ -59,3 +59,8 @@ table.liturgical-calendar {
     scroll-margin-top: 3.5em;
   }
 }
+
+.button.is-active {
+  --color:#fff;
+  --bg-color:#4e667a;
+}
