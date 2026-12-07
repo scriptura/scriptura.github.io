@@ -2,16 +2,16 @@
  * app.js : Bridge JS pour liturgical-calendar-wasm v5.
  *
  * Pattern de lecture v5 (2 appels au lieu de 1) :
- *   kal_wasm_read_day(year, doy)         â†’ TimelineEntry dans ENTRY_BUF
- *   kal_wasm_read_feast(primaryIndex)    â†’ FeastEntry dans FEAST_BUF (O(1))
+ *   kal_wasm_read_day(year, doy)         → TimelineEntry dans ENTRY_BUF
+ *   kal_wasm_read_feast(primaryIndex)    → FeastEntry dans FEAST_BUF (O(1))
  *
- * Les flags (couleur, nature, prÃ©cÃ©dence) viennent de FeastEntry.flags.
+ * Les flags (couleur, nature, précédence) viennent de FeastEntry.flags.
  * Les bits d'occurrence (vesperae_i, vigilia) viennent de TimelineEntry.occurrence_flags.
  *
  * Routes :
- *   /YYYY         â†’ vue annuelle (tableau 366 jours)
- *   /YYYY/MM/DD   â†’ vue journalière (dÃ©tail complet)
- *   /             â†’ vue journalière, date du jour
+ *   /YYYY         → vue annuelle (tableau 366 jours)
+ *   /YYYY/MM/DD   → vue journalière (détail complet)
+ *   /             → vue journalière, date du jour
  *
  * Compatibilité GitHub Pages : le path est restauré par index.html
  * (sessionStorage redirect depuis 404.html) avant l'exécution de ce module.
@@ -20,11 +20,28 @@
 const APP_ROOT = new URL('.', import.meta.url).pathname
 
 const WASM_URL = `${APP_ROOT}liturgical_calendar_wasm.wasm`
-const KALD_URL = `${APP_ROOT}romanus_universale.kald`
-const LITS_URL = `${APP_ROOT}romanus_universale_la.lits`
+const KALD_URL = `${APP_ROOT}romanus_generale.kald`
+
+const LITS_VARIANTS = [
+  { id: 'la', file: 'romanus_generale_la.lits', label: 'LA', locale: 'la' },
+  { id: 'fr_FR', file: 'romanus_generale_fr_FR.lits', label: 'FR', locale: 'fr-FR' },
+  { id: 'en_EN', file: 'romanus_generale_en_EN.lits', label: 'EN', locale: 'en-GB' },
+]
+
+const DEFAULT_LITS_ID = 'la'
+const STORAGE_LITS_KEY = 'liturgical_lits_id'
 
 const KAL_ENGINE_OK = 0
 const BASE_PATH = new URL(document.baseURI).pathname
+
+const engine = {
+  exports: null,
+  memory: null,
+  litsId: DEFAULT_LITS_ID,
+  locale: 'la',
+}
+
+let isSwitchingLits = false
 
 // ── Lookup tables (miroir de types.rs) ───────────────────────────────────────
 
@@ -73,7 +90,102 @@ function zeroPad(n) {
   return String(n).padStart(2, '0')
 }
 function formatDateLong(year, month, day) {
-  return new Date(year, month - 1, day).toLocaleDateString('fr-FR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  return new Date(year, month - 1, day).toLocaleDateString(engine.locale, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
+// ── Sélection de langue (.lits) ──────────────────────────────────────────────
+
+function getLitsVariant(litsId) {
+  return LITS_VARIANTS.find(v => v.id === litsId) ?? LITS_VARIANTS[0]
+}
+
+function resolveLitsId() {
+  const saved = localStorage.getItem(STORAGE_LITS_KEY)
+  return LITS_VARIANTS.some(v => v.id === saved) ? saved : DEFAULT_LITS_ID
+}
+
+function getLitsUrl(litsId) {
+  return `${APP_ROOT}${getLitsVariant(litsId).file}`
+}
+
+function commitLitsBuffer(litsId, litsBuf) {
+  const { exports, memory } = engine
+  const variant = getLitsVariant(litsId)
+
+  const litsPtr = exports.kal_wasm_alloc_lits(litsBuf.byteLength)
+  if (litsPtr === 0) throw new Error('lits capacity error')
+  copyToWasm(memory, litsPtr, litsBuf)
+  if (exports.kal_wasm_commit_lits() !== KAL_ENGINE_OK) {
+    throw new Error('lits commit failed')
+  }
+
+  engine.litsId = variant.id
+  engine.locale = variant.locale
+  localStorage.setItem(STORAGE_LITS_KEY, variant.id)
+  syncLanguageButtons(variant.id)
+}
+
+async function applyLits(litsId) {
+  const url = getLitsUrl(litsId)
+  const resp = await fetch(url)
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} sur ${url}`)
+  const litsBuf = await resp.arrayBuffer()
+  commitLitsBuffer(litsId, litsBuf)
+}
+
+function syncLanguageButtons(activeId) {
+  const container = document.getElementById('lang-switcher')
+  if (!container) return
+
+  for (const btn of container.querySelectorAll('button[data-lits-id]')) {
+    const isActive = btn.dataset.litsId === activeId
+    btn.setAttribute('aria-pressed', String(isActive))
+    btn.classList.toggle('is-active', isActive)
+    btn.disabled = isSwitchingLits
+  }
+}
+
+function initLanguageSwitcher() {
+  const container = document.getElementById('lang-switcher')
+  if (!container) return
+
+  container.innerHTML = LITS_VARIANTS.map(
+    v => `<button type="button" class="button" data-lits-id="${v.id}" aria-pressed="false">${v.label}</button>`
+  ).join('')
+
+  syncLanguageButtons(engine.litsId)
+
+  container.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-lits-id]')
+    if (!btn || isSwitchingLits) return
+
+    const nextId = btn.dataset.litsId
+    if (nextId === engine.litsId) return
+
+    const status = document.getElementById('status')
+    isSwitchingLits = true
+    syncLanguageButtons(engine.litsId)
+
+    try {
+      await applyLits(nextId)
+      renderCurrentRoute()
+      if (status) status.hidden = true
+    } catch (err) {
+      if (status) {
+        status.textContent = `Erreur changement langue (${nextId}) : ${err.message}`
+        status.hidden = false
+      }
+      console.error(err)
+    } finally {
+      isSwitchingLits = false
+      syncLanguageButtons(engine.litsId)
+    }
+  })
 }
 
 // ── Routage Dynamique (Consommation du jeton SPA) ────────────────────────────
@@ -84,8 +196,6 @@ function isValidDate(year, month, day) {
 }
 
 function detectRoute() {
-  // En priorité, on extrait la route virtuelle sauvegardée lors de la redirection 404,
-  // sinon on se replie sur l'URL physique courante.
   let raw = sessionStorage.getItem('spa_redirect') || window.location.pathname
 
   if (APP_ROOT.endsWith('/') && raw === APP_ROOT.slice(0, -1)) {
@@ -103,21 +213,33 @@ function detectRoute() {
 
   const mYear = raw.match(/^(\d{4})$/)
   if (mYear) {
-    const year = parseInt(mYear[1])
+    const year = parseInt(mYear[1], 10)
     if (year < 1970 || year > 2399) return { type: 'not-found' }
     return { type: 'year', year }
   }
 
   const mDay = raw.match(/^(\d{4})\/(\d{2})\/(\d{2})$/)
   if (mDay) {
-    const year = parseInt(mDay[1])
-    const month = parseInt(mDay[2])
-    const day = parseInt(mDay[3])
+    const year = parseInt(mDay[1], 10)
+    const month = parseInt(mDay[2], 10)
+    const day = parseInt(mDay[3], 10)
     if (!isValidDate(year, month, day)) return { type: 'not-found' }
     return { type: 'day', year, month, day }
   }
 
   return { type: 'not-found' }
+}
+
+function renderCurrentRoute() {
+  const { exports, memory } = engine
+  const route = detectRoute()
+  if (route.type === 'not-found') {
+    renderNotFound()
+  } else if (route.type === 'year') {
+    renderYear(route.year, exports, memory)
+  } else {
+    renderDay(route.year, route.month, route.day, exports, memory)
+  }
 }
 
 // ── Utilitaires WASM ──────────────────────────────────────────────────────────
@@ -177,14 +299,12 @@ function renderYear(year, exports, memory) {
   document.title = `Calendarium ${year}`
   document.getElementById('h1').innerHTML = `Calendarium Romanum Generale <span>. pro ${year}</span>`
 
-  // Isolation stricte des layouts
   const yearContent = document.getElementById('year-content')
   document.getElementById('day-content').hidden = true
 
   const entryPtr = exports.kal_wasm_entry_ptr()
   const feastPtr = exports.kal_wasm_feast_ptr()
 
-  // Buffer de chaînes pour éviter les allocations d'éléments DOM individuels dans la boucle
   let rowsHtml = ''
 
   for (let doy = 0; doy < 366; doy++) {
@@ -233,7 +353,6 @@ function renderYear(year, exports, memory) {
         </tr>`
   }
 
-  // Flush unique du layout complet (Table + Structure + Navigation)
   yearContent.innerHTML = `
     <table class="table liturgical-calendar">
       <thead>
@@ -261,7 +380,6 @@ function renderYear(year, exports, memory) {
 // ── Vue journalière ─────────────────────────────────────────────────────────
 
 function renderDay(year, month, day, exports, memory) {
-  // Désactivation explicite du layout annuel
   document.getElementById('year-content').hidden = true
 
   const doy = dateToDoy(year, month, day)
@@ -391,43 +509,33 @@ function renderNotFound() {
 async function init() {
   const status = document.getElementById('status')
   try {
-    // Étape 1 : Les requêtes s'exécutent alors que le navigateur est TOUJOURS
-    // sur l'URL racine valide. Les chemins absolus garantissent un ciblage parfait.
+    const initialLitsId = resolveLitsId()
+
     const [wasmResp, kaldBuf, litsBuf] = await Promise.all([
       fetch(WASM_URL),
       fetch(KALD_URL).then(r => r.arrayBuffer()),
-      fetch(LITS_URL).then(r => r.arrayBuffer()),
+      fetch(getLitsUrl(initialLitsId)).then(r => r.arrayBuffer()),
     ])
 
     const obj = await WebAssembly.instantiateStreaming(wasmResp, {})
     const { exports } = obj.instance
     const memory = exports.memory
 
-    // Allocation des structures DOD
+    engine.exports = exports
+    engine.memory = memory
+
     const kaldPtr = exports.kal_wasm_alloc_kald(kaldBuf.byteLength)
     if (kaldPtr === 0) throw new Error('kald capacity error')
     copyToWasm(memory, kaldPtr, kaldBuf)
     if (exports.kal_wasm_commit_kald() !== KAL_ENGINE_OK) throw new Error('kald commit failed')
 
-    const litsPtr = exports.kal_wasm_alloc_lits(litsBuf.byteLength)
-    if (litsPtr === 0) throw new Error('lits capacity error')
-    copyToWasm(memory, litsPtr, litsBuf)
-    if (exports.kal_wasm_commit_lits() !== KAL_ENGINE_OK) throw new Error('lits commit failed')
+    commitLitsBuffer(initialLitsId, litsBuf)
+    initLanguageSwitcher()
 
-    status.hidden = true
+    if (status) status.hidden = true
 
-    // Étape 2 : Évaluation de la route (qu'elle vienne de l'URL ou du stockage)
-    const route = detectRoute()
-    if (route.type === 'not-found') {
-      renderNotFound()
-    } else if (route.type === 'year') {
-      renderYear(route.year, exports, memory)
-    } else {
-      renderDay(route.year, route.month, route.day, exports, memory)
-    }
+    renderCurrentRoute()
 
-    // Étape 3 : Une fois le moteur WASM stabilisé et l'IHM rendue,
-    // on synchronise l'URL du navigateur de façon transparente pour l'utilisateur.
     const virtualRoute = sessionStorage.getItem('spa_redirect')
     if (virtualRoute) {
       sessionStorage.removeItem('spa_redirect')
@@ -436,8 +544,10 @@ async function init() {
       }
     }
   } catch (err) {
-    status.textContent = `Erreur : ${err.message}`
-    status.hidden = false
+    if (status) {
+      status.textContent = `Erreur : ${err.message}`
+      status.hidden = false
+    }
     console.error(err)
   }
 }
