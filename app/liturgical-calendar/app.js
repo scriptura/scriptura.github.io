@@ -24,6 +24,8 @@ const APP_ROOT = new URL('.', import.meta.url).pathname
 
 const WASM_URL = `${APP_ROOT}liturgical_calendar_wasm.wasm`
 
+const ARTIFACTS_ROOT = `${APP_ROOT}artifacts/`
+
 // ── Catalogues statiques des datasets ────────────────────────────────────────
 
 const CALENDARS = [
@@ -181,7 +183,7 @@ function resolveLitsId() {
 }
 
 function getKaldUrl(calendarId) {
-  return `${APP_ROOT}${getCalendar(calendarId).kald}`
+  return `${ARTIFACTS_ROOT}${getCalendar(calendarId).kald}`
 }
 
 function getLitsUrl(calendarId, litsId) {
@@ -192,7 +194,7 @@ function getLitsUrl(calendarId, litsId) {
     throw new Error(`Aucun fichier .lits déclaré pour ${calendar.id}/${litsId}`)
   }
 
-  return `${APP_ROOT}${file}`
+  return `${ARTIFACTS_ROOT}${file}`
 }
 
 async function fetchArrayBuffer(url) {
