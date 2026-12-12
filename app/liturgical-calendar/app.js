@@ -758,9 +758,9 @@ function renderDay(year, month, day, exports, memory) {
 
   html += `<hr>
     <nav class="flex gap text-center">
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}">${zeroPad(prev.day)}/${zeroPad(prev.month)}/${year}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">Jour précédent</span></a>
-        <a class="button" href="${APP_ROOT}${year}">Année ${year}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">↑</span></a>
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}">${zeroPad(next.day)}/${zeroPad(next.month)}/${year}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">Jour suivant</span></a>
+        <a class="button" href="${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}">Jour précédent<div style="display:block;margin-top:-.5em">${zeroPad(prev.day)}/${zeroPad(prev.month)}/${year}</div></a>
+        <a class="button" href="${APP_ROOT}${year}">Toute l'année<div style="margin-top:-.5em">${year}</div></a>
+        <a class="button" href="${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}">Jour suivant<div style="margin-top:-.5em">${zeroPad(next.day)}/${zeroPad(next.month)}/${year}</div></a>
     </nav>`
 
   container.innerHTML = html
