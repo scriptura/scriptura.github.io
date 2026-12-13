@@ -60,7 +60,16 @@ table.liturgical-calendar {
   }
 }
 
+.button {
+  --bg-color:#444;
+}
+
+.liturgical-calendar-navigation .button {
+    line-height: 1.5em;
+    padding: .75em 1em;
+}
+
 .button.is-active {
   --color:#fff;
-  --bg-color:#4e667a;
+  --bg-color: var(--color2);
 }

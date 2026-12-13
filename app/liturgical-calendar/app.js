@@ -632,13 +632,13 @@ function renderYear(year, exports, memory) {
       <tbody class="table">${rowsHtml}</tbody>
     </table>
     <hr>
-    <nav class="flex gap text-center">
-        <a class="button" href="${APP_ROOT}${year - 50}">Année ${year - 50}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(-50 ans)</span></a>
-        <a class="button" href="${APP_ROOT}${year - 10}">Année ${year - 10}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(-10 ans)</span></a>
-        <a class="button" href="${APP_ROOT}${year - 1}">Année ${year - 1}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(-1 ans)</span></a>
-        <a class="button" href="${APP_ROOT}${year + 1}">Année ${year + 1}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(+1 ans)</span></a>
-        <a class="button" href="${APP_ROOT}${year + 10}">Année ${year + 10}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(+10 ans)</span></a>
-        <a class="button" href="${APP_ROOT}${year + 50}">Année ${year + 50}<span class="scale" style="--scale:85%;display:block;margin-top:-1em">(+50 ans)</span></a>
+    <nav class="liturgical-calendar-navigation flex gap text-center">
+        <a class="button" href="${APP_ROOT}${year - 50}">Année ${year - 50}<br>(-50 ans)</a>
+        <a class="button" href="${APP_ROOT}${year - 10}">Année ${year - 10}<br>(-10 ans)</a>
+        <a class="button" href="${APP_ROOT}${year - 1}">Année ${year - 1}<br>(-1 ans)</a>
+        <a class="button" href="${APP_ROOT}${year + 1}">Année ${year + 1}<br>(+1 ans)</a>
+        <a class="button" href="${APP_ROOT}${year + 10}">Année ${year + 10}<br>(+10 ans)</a>
+        <a class="button" href="${APP_ROOT}${year + 50}">Année ${year + 50}<br>(+50 ans)</a>
     </nav>`
 
   yearContent.hidden = false
@@ -757,10 +757,10 @@ function renderDay(year, month, day, exports, memory) {
   const next = doyToMonthDay(Math.min(365, doy + 1))
 
   html += `<hr>
-    <nav class="flex gap text-center">
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}">Jour précédent<div style="display:block;margin-top:-.5em">${zeroPad(prev.day)}/${zeroPad(prev.month)}/${year}</div></a>
-        <a class="button" href="${APP_ROOT}${year}">Toute l'année<div style="margin-top:-.5em">${year}</div></a>
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}">Jour suivant<div style="margin-top:-.5em">${zeroPad(next.day)}/${zeroPad(next.month)}/${year}</div></a>
+    <nav class="liturgical-calendar-navigation flex gap text-center">
+        <a class="button" href="${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}">Jour précédent<br>${zeroPad(prev.day)}/${zeroPad(prev.month)}/${year}</a>
+        <a class="button" href="${APP_ROOT}${year}">Toute l'année<br>${year}</a>
+        <a class="button" href="${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}">Jour suivant<br>${zeroPad(next.day)}/${zeroPad(next.month)}/${year}</a>
     </nav>`
 
   container.innerHTML = html
