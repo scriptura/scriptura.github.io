@@ -1,7 +1,11 @@
 /**
- * app.js : Bridge JS pour liturgical-calendar-wasm v5.
+ * appDEMO.js : Bridge JS pour liturgical-calendar-wasm (.kald v7 / .lits v2).
  *
- * Pattern de lecture v5 (2 appels au lieu de 1) :
+ * Chargement : alloc_kald → copie → commit_kald, puis alloc_lits → copie →
+ * commit_lits. Chaque commit valide intégralement le tampon et l'appariement
+ * (compat_id du .lits == checksum du .kald) ; aucune lecture ne revalide.
+ *
+ * Pattern de lecture (2 appels) :
  *   kal_wasm_read_day(year, doy)         → TimelineEntry dans ENTRY_BUF
  *   kal_wasm_read_feast(primaryIndex)    → FeastEntry dans FEAST_BUF (O(1))
  *
@@ -73,6 +77,36 @@ const STORAGE_CALENDAR_KEY = 'liturgical_calendar_id'
 const STORAGE_LITS_KEY = 'liturgical_lits_id'
 
 const KAL_ENGINE_OK = 0
+/** `kal_wasm_get_label*` : libellé trouvé / absent (≥ 0), erreur (< 0). */
+const KAL_LABEL_FOUND = 1
+
+// Codes négatifs de l'ABI (Core + pont WASM), pour des messages lisibles.
+const KAL_ERROR_NAMES = {
+  '-1': 'pointeur nul ou poignée fermée',
+  '-2': '.kald trop court',
+  '-3': 'signature .kald absente',
+  '-4': 'version .kald non supportée',
+  '-5': 'SHA-256 du .kald incorrect',
+  '-6': 'taille ou offsets du .kald incohérents',
+  '-7': 'index hors plage',
+  '-8': 'lecture hors du Secondary Pool',
+  '-9': 'octet réservé du .kald non nul',
+  '-10': 'discriminant de layout incompatible',
+  '-11': 'champ rite du .kald mal formé',
+  '-20': 'état du pont non prêt',
+  '-21': 'tampon trop petit',
+  '-22': '.lits non apparié à ce .kald (compat_id)',
+  '-30': '.lits trop court',
+  '-31': 'signature .lits absente',
+  '-32': 'version .lits non supportée',
+  '-33': 'layout ou longueur du .lits incohérents',
+  '-34': 'SHA-256 du .lits incorrect',
+  '-35': 'table ou String Pool du .lits invalide',
+}
+
+function describeKalError(rc) {
+  return `code ${rc}${KAL_ERROR_NAMES[rc] ? ` : ${KAL_ERROR_NAMES[rc]}` : ''}`
+}
 
 const engine = {
   exports: null,
@@ -212,7 +246,7 @@ function commitKaldBuffer(kaldBuf) {
   copyToWasm(memory, kaldPtr, kaldBuf)
 
   const rc = exports.kal_wasm_commit_kald()
-  if (rc !== KAL_ENGINE_OK) throw new Error(`kald commit failed (code ${rc})`)
+  if (rc !== KAL_ENGINE_OK) throw new Error(`kald commit failed (${describeKalError(rc)})`)
 }
 
 function commitLitsBuffer(litsBuf) {
@@ -224,7 +258,7 @@ function commitLitsBuffer(litsBuf) {
   copyToWasm(memory, litsPtr, litsBuf)
 
   const rc = exports.kal_wasm_commit_lits()
-  if (rc !== KAL_ENGINE_OK) throw new Error(`lits commit failed (code ${rc})`)
+  if (rc !== KAL_ENGINE_OK) throw new Error(`lits commit failed (${describeKalError(rc)})`)
 }
 
 function setActiveSelection(calendarId, litsId) {
@@ -529,8 +563,16 @@ function renderMarkdown(text) {
   return text.replace(/\*([^*]+)\*/g, '<em>$1</em>')
 }
 
+// Absence (0) et erreur (< 0) sont distinctes : une absence donne `null`, une
+// erreur lève — après validation au chargement, elle trahit un défaut.
 function resolveById(exports, memory, feastId, year) {
-  if (exports.kal_wasm_get_label_by_id(feastId, year) !== 1) return null
+  const rc = exports.kal_wasm_get_label_by_id(feastId, year)
+  if (rc < 0) {
+    throw new Error(
+      `lecture du libellé ${feastId}/${year} impossible (${describeKalError(rc)})`,
+    )
+  }
+  if (rc !== KAL_LABEL_FOUND) return null
 
   const label = wasmStr(memory, exports.kal_wasm_label_ptr(), exports.kal_wasm_label_len())
   const annLen = exports.kal_wasm_annotation_len()
@@ -593,7 +635,14 @@ function renderYear(year, exports, memory) {
 
     let featsHtml = ''
 
-    if (exports.kal_wasm_get_label(year, doy) === 1) {
+    const labelRc = exports.kal_wasm_get_label(year, doy)
+    if (labelRc < 0) {
+      throw new Error(
+        `lecture du libellé ${year}/${doy} impossible (${describeKalError(labelRc)})`,
+      )
+    }
+
+    if (labelRc === KAL_LABEL_FOUND) {
       const label = wasmStr(memory, exports.kal_wasm_label_ptr(), exports.kal_wasm_label_len())
       featsHtml += `<p class="color-${colorCss}">${label}</p>`
     }
@@ -756,43 +805,41 @@ function renderDay(year, month, day, exports, memory) {
   const prev = doyToMonthDay(Math.max(0, doy - 1))
   const next = doyToMonthDay(Math.min(365, doy + 1))
 
-  html += `<hr>
+  const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`
+  const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`
+
+  html += `
+    <hr>
     <nav class="liturgical-calendar-navigation flex gap text-center">
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}">Jour précédent<br>${zeroPad(prev.day)}/${zeroPad(prev.month)}/${year}</a>
-        <a class="button" href="${APP_ROOT}${year}">Toute l'année<br>${year}</a>
-        <a class="button" href="${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}">Jour suivant<br>${zeroPad(next.day)}/${zeroPad(next.month)}/${year}</a>
+      <a class="button" href="${prevHref}">Jour précédent</a>
+      <a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
+      <a class="button" href="${nextHref}">Jour suivant</a>
     </nav>`
 
   container.innerHTML = html
   container.hidden = false
 }
 
-// ── Vue 404 ───────────────────────────────────────────────────────────────────
+// ── Vue 404 ──────────────────────────────────────────────────────────────────
 
 function renderNotFound() {
-  document.title = '404 — Page non trouvée'
+  document.title = 'Calendarium — 404'
 
-  // Le titre de l'interface reste indépendant du calendrier sélectionné.
-  document.getElementById('h1').innerHTML = 'Calendarium Romanum Generale <span>. 404</span>'
+  document.getElementById('h1').innerHTML = 'Calendarium Romanum Generale'
 
-  document.getElementById('year-content').hidden = true
+  const yearContent = document.getElementById('year-content')
+  const dayContent = document.getElementById('day-content')
 
-  const container = document.getElementById('day-content')
-
-  container.innerHTML = `<section class="not-found">
-    <p>La ressource demandée n'existe pas.</p>
-    <p>Routes valides :</p>
-    <ul>
-      <li><a href="${APP_ROOT}">Date du jour</a></li>
-      <li><code>YYYY</code> — vue annuelle (ex. <a href="${APP_ROOT}2026">2026</a>)</li>
-      <li><code>YYYY/MM/DD</code> — vue journalière (ex. <a href="${APP_ROOT}2026/12/25">2026/12/25</a>)</li>
-    </ul>
-  </section>`
-
-  container.hidden = false
+  yearContent.hidden = true
+  dayContent.hidden = false
+  dayContent.innerHTML = `
+    <div class="message-highlight">
+      <p>Page introuvable.</p>
+      <p><a class="button" href="${APP_ROOT}">Retour au calendrier</a></p>
+    </div>`
 }
 
-// ── Initialisation Déterministe ──────────────────────────────────────────────
+// ── Initialisation ───────────────────────────────────────────────────────────
 
 async function init() {
   const status = document.getElementById('status')
@@ -809,8 +856,9 @@ async function init() {
 
     if (!wasmResp.ok) throw new Error(`HTTP ${wasmResp.status} sur ${WASM_URL}`)
 
-    const obj = await WebAssembly.instantiateStreaming(wasmResp, {})
-    const { exports } = obj.instance
+    const wasmBytes = await wasmResp.arrayBuffer()
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {})
+    const exports = instance.exports
 
     engine.exports = exports
     engine.memory = exports.memory
