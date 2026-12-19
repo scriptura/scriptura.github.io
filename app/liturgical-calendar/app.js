@@ -746,13 +746,13 @@ function renderDay(year, month, day, exports, memory) {
     const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`
 
     html += `
-      <nav class="liturgical-calendar-navigation flex gap text-center">
+      <nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
         <a class="button" href="${prevHref}">Jour précédent</a>
         <a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
         <a class="button" href="${nextHref}">Jour suivant</a>
       </nav>`
 
-    html += `<div class="grid3 gap gap-bottom">`
+    html += `<div class="grid3 gap gap-top gap-bottom">`
     html += `<table class="table liturgical-calendar">`
     html += `<caption class="h4 color-${COLOR_CSS[color] ?? ''}">`
     html += `${label}`
@@ -778,7 +778,7 @@ function renderDay(year, month, day, exports, memory) {
     if (secCount > 0 && exports.kal_wasm_read_secondary(secOffset, secCount) === KAL_ENGINE_OK) {
       const sv = new DataView(memory.buffer, exports.kal_wasm_secondary_ptr(), secCount * 2)
 
-      html += `<h2 class="h3">Fêtes secondaires du jour :</h2>`
+      html += `<h2 class="h3">Célébrations secondaires du jour</h2>`
       html += `<div class="grid3 gap">`
 
       for (let i = 0; i < secCount; i++) {
