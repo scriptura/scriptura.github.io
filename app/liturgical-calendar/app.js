@@ -678,16 +678,18 @@ function renderYear(year, exports, memory) {
         <a class="button" href="${APP_ROOT}${year + 10}">Année ${year + 10} (+10 ans)</a>
         <a class="button" href="${APP_ROOT}${year + 50}">Année ${year + 50} (+50 ans)</a>
     </nav>
-    <table class="table liturgical-calendar">
-      <thead>
-        <tr>
-          <th>Doy</th>
-          <th>Date</th>
-          <th>Celebrationes</th>
-        </tr>
-      </thead>
-      <tbody class="table">${rowsHtml}</tbody>
-    </table>`
+    <div>
+      <table class="table liturgical-calendar">
+        <thead>
+          <tr>
+            <th>Doy</th>
+            <th>Date</th>
+            <th>Celebrationes</th>
+          </tr>
+        </thead>
+        <tbody class="table">${rowsHtml}</tbody>
+      </table>
+    </div>`
 
   yearContent.hidden = false
 }
@@ -789,6 +791,7 @@ function renderDay(year, month, day, exports, memory) {
 
         const sf = decodeFeastFlags(resSec.feastFlags)
 
+        html += `<div>`
         html += `<table class="table liturgical-calendar">`
         html += `<caption class="h4 color-${COLOR_CSS[sf.color] ?? ''}">`
         html += `${resSec.label}`
@@ -803,6 +806,7 @@ function renderDay(year, month, day, exports, memory) {
         html += `<tr><td>Couleur</td><td>${COLOR[sf.color] ?? sf.color}</td></tr>`
         html += `</tbody>`
         html += `</table>`
+        html += `</div>`
       }
 
       html += `</div>`
