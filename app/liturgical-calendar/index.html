@@ -34,27 +34,28 @@
       <div id="year-content" hidden></div>
       <div id="day-content" hidden></div>
     </article>
-    <aside class="grid gap-top">
+    <aside>
       <h2 class="h3">À propos</h2>
-      <div class="grid2 s-grid1 m-grid1 gap">
-        <div class="message-highlight">
-          <svg class="icon" role="img" focusable="false">
-            <use href="/sprites/util.svg#info"></use>
-          </svg>
-          <div>
-            <p><strong>Liturgical Calendar</strong> — Moteur de référence pour le calendrier liturgique catholique
-              (rite romain, <em>Novus Ordo</em>, 1969–2399).</p>
-            <p>Architecture <strong>ECS / DOD</strong> avec pipeline <strong>AOT</strong> : les règles liturgiques
-              (YAML) sont résolues et figées à la compilation par la Forge en artefacts binaires (<code>.kald</code> /
-              <code>.lits</code>). Le <strong>runtime Rust</strong> — <code>no_std</code>, zéro allocation, FFI C — ne
-              contient aucune règle liturgique&nbsp;: il lit une journée en <strong>O(1)</strong> par simple calcul
-              d'offset dans une timeline contiguë (431 années × 366 emplacements), avec validation SHA-256 au
-              chargement.
-            </p>
-            <p>Cette démonstration exploite le moteur via <strong>WebAssembly (WASM)</strong>.
+      <div class="grid2 s-grid1 m-grid1 gap gap-top">
+        <div class="grid gap">
+          <div class="message-highlight">
+            <svg class="icon" role="img" focusable="false">
+              <use href="/sprites/util.svg#info"></use>
+            </svg>
+            <div>
+              <p>Moteur de référence pour le calendrier liturgique catholique (rite romain, <em>Novus Ordo</em>,
+                1969–2399). Un compilateur résout les règles liturgiques à la compilation, un runtime minimal lit le
+                résultat en temps constant.</p>
+            </div>
           </div>
-        </div>
-        <div>
+          <div class="message-highlight">
+            <svg class="icon" role="img" focusable="false">
+              <use href="/sprites/util.svg#info"></use>
+            </svg>
+            <div>
+              <p>Cette démonstration exploite le moteur Rust via WebAssembly (WASM).
+            </div>
+          </div>
           <div class="message-highlight" style="--bg-color:hsl(12, 63%, 49%)">
             <svg class="icon" role="img" focusable="false">
               <use href="/sprites/util.svg#quotes-left"></use>
@@ -65,6 +66,8 @@
             </blockquote>
           </div>
         </div>
+      </div>
+      </div>
     </aside>
   </main>
   <footer class="footer" role="contentinfo">

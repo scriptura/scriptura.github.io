@@ -719,7 +719,19 @@ function renderDay(year, month, day, exports, memory) {
   const occFlags = ev.getUint8(4)
   const secCount = ev.getUint8(5)
 
+  const prev = doyToMonthDay(Math.max(0, doy - 1))
+  const next = doyToMonthDay(Math.min(365, doy + 1))
+  const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`
+  const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`
+
   let html = ''
+
+    html += `
+      <nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
+        <a class="button" href="${prevHref}">Jour précédent</a>
+        <a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
+        <a class="button" href="${nextHref}">Jour suivant</a>
+      </nav>`
 
   if (primaryIndex != 0) {
     let feastFlags = 0,
@@ -738,19 +750,6 @@ function renderDay(year, month, day, exports, memory) {
     const res = resolveById(exports, memory, feastId, year)
     const label = res ? res.label : `Fête inconnue (0x${feastId.toString(16).toUpperCase()})`
     const annotation = res ? res.annotation : null
-
-    const prev = doyToMonthDay(Math.max(0, doy - 1))
-    const next = doyToMonthDay(Math.min(365, doy + 1))
-
-    const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`
-    const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`
-
-    html += `
-      <nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
-        <a class="button" href="${prevHref}">Jour précédent</a>
-        <a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
-        <a class="button" href="${nextHref}">Jour suivant</a>
-      </nav>`
 
     html += `<div class="grid3 gap gap-top gap-bottom">`
     html += `<table class="table liturgical-calendar">`
@@ -809,7 +808,7 @@ function renderDay(year, month, day, exports, memory) {
       html += `</div>`
     }
   } else {
-    html =
+    html +=
       '<div class="message-highlight"><svg class="icon" role="img" focusable="false"><use href="/sprites/util.svg#pencil"></use></svg><div><p>Pas de célébration répertoriée pour cette date.</p></div></div>'
   }
 
