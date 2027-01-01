@@ -2,18 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-      <script>
-      // Compute <base href> before any relative URL is resolved.
-      // Same logic as 404.html, so both pages share identical base semantics.
-      (() => {
-        let base = "/";
-        if (/\.github\.io$/.test(location.hostname)) {
-          const m = location.pathname.match(/^(\/[^/]+\/)/);
-          if (m) base = m[1];
-        }
-        document.write(`<base href="${base}">`);
-      })();
-    </script>
+      <script src="/base.js"></script>
     <title>Scriptura . Calendarium Liturgicum</title>
     <meta name="description" content="Un framework front-end permettant de créer des applications web." />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
