@@ -54,6 +54,16 @@ const CALENDARS = [
 		},
 	},
 	{
+		id: "africae-septentrionalis",
+		label: "Conferentiarum Africae Septentrionalis",
+		kald: "romanus_conferentiarum_africae_septentrionalis.kald",
+		lits: {
+			la: "romanus_conferentiarum_africae_septentrionalis_la.lits",
+			fr_FR: "romanus_conferentiarum_africae_septentrionalis_fr_FR.lits",
+			en_EN: "romanus_conferentiarum_africae_septentrionalis_en_EN.lits",
+		},
+	},
+	{
 		id: "sancti-stephani",
 		label: "Dioecesana Sancti-Stephani",
 		kald: "romanus_dioecesana_sancti_stephani.kald",
@@ -157,12 +167,7 @@ const NATURE = [
 	"Commemoratio",
 	"Feria",
 ];
-const DISPOSITION = [
-	"Celebranda",
-	"Alternativa",
-	"Commemorabilis",
-	"Omissa",
-];
+const DISPOSITION = ["Celebranda", "Alternativa", "Commemorabilis", "Omissa"];
 const PERIOD = [
 	"Tempus Ordinarium",
 	"Tempus Adventus",
@@ -187,6 +192,19 @@ function doyToMonthDay(doy) {
 			return { month: m + 1, day: doy - MONTH_OFFSETS[m] + 1 };
 	}
 	return { month: 1, day: 1 };
+}
+
+function isLeapYear(year) {
+	return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/**
+ * DOY du jour civil adjacent (`step` = ±1), borné à l'année affichée.
+ * En année commune, le slot 59 est un padding sans date civile : il est sauté.
+ */
+function adjacentCivilDoy(year, doy, step) {
+	const next = Math.min(365, Math.max(0, doy + step));
+	return next === 59 && !isLeapYear(year) ? next + step : next;
 }
 
 function zeroPad(n) {
@@ -413,22 +431,17 @@ function syncLanguageButtons(activeId = engine.litsId) {
 	}
 }
 
-function syncCalendarButtons(activeId = engine.calendarId) {
-	const container = document.getElementById("calendar-switcher");
-	if (!container) return;
+function syncCalendarSelect() {
+	const select = document.getElementById("calendar-select");
+	if (!select) return;
 
-	for (const btn of container.querySelectorAll("button[data-calendar-id]")) {
-		const isActive = btn.dataset.calendarId === activeId;
-
-		btn.setAttribute("aria-pressed", String(isActive));
-		btn.classList.toggle("is-active", isActive);
-		btn.disabled = isSwitchingDataset || !engine.datasetReady;
-	}
+	select.value = engine.calendarId;
+	select.disabled = isSwitchingDataset || !engine.datasetReady;
 }
 
 function syncSwitchers() {
 	syncLanguageButtons();
-	syncCalendarButtons();
+	syncCalendarSelect();
 }
 
 function showSwitchError(kind, id, err) {
@@ -489,23 +502,25 @@ function initCalendarSwitcher() {
 	const container = document.getElementById("calendar-switcher");
 	if (!container) return;
 
-	container.innerHTML = CALENDARS.map(
-		(calendar) =>
-			`<button type="button" class="button" data-calendar-id="${calendar.id}" aria-pressed="false">${calendar.label}</button>`,
+	const options = CALENDARS.map(
+		(calendar) => `<option value="${calendar.id}">${calendar.label}</option>`,
 	).join("");
+	container.innerHTML = `<div class="input"><label for="calendar-select" class="sr-only">Calendrier</label><select id="calendar-select">${options}</select></div>`;
 
-	syncCalendarButtons();
+	const select = document.getElementById("calendar-select");
+	syncCalendarSelect();
 
-	container.addEventListener("click", async (event) => {
-		const btn =
-			event.target instanceof Element
-				? event.target.closest("button[data-calendar-id]")
-				: null;
+	select.addEventListener("change", async () => {
+		const nextId = select.value;
 
-		if (!btn || isSwitchingDataset || !engine.datasetReady) return;
-
-		const nextId = btn.dataset.calendarId;
-		if (nextId === engine.calendarId) return;
+		if (
+			isSwitchingDataset ||
+			!engine.datasetReady ||
+			nextId === engine.calendarId
+		) {
+			syncCalendarSelect();
+			return;
+		}
 
 		isSwitchingDataset = true;
 		syncSwitchers();
@@ -750,27 +765,56 @@ function renderYear(year, exports, memory) {
         </tr>`;
 	}
 
+	const MIN_YEAR = 1969;
+	const MAX_YEAR = 2399;
+
+	const clampYear = (value) => {
+		if (!Number.isInteger(value)) return null;
+		return value < MIN_YEAR ? MIN_YEAR : value > MAX_YEAR ? MAX_YEAR : value;
+	};
+
 	yearContent.innerHTML = `
-    <nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
-        <a class="button" href="${APP_ROOT}${year - 50}">Année ${year - 50} (-50 ans)</a>
-        <a class="button" href="${APP_ROOT}${year - 10}">Année ${year - 10} (-10 ans)</a>
-        <a class="button" href="${APP_ROOT}${year - 1}">Année ${year - 1} (-1 ans)</a>
-        <a class="button" href="${APP_ROOT}${year + 1}">Année ${year + 1} (+1 ans)</a>
-        <a class="button" href="${APP_ROOT}${year + 10}">Année ${year + 10} (+10 ans)</a>
-        <a class="button" href="${APP_ROOT}${year + 50}">Année ${year + 50} (+50 ans)</a>
-    </nav>
-    <div>
-      <table class="table liturgical-calendar">
-        <thead>
-          <tr>
-            <th>Doy</th>
-            <th>Date</th>
-            <th>Celebrationes</th>
-          </tr>
-        </thead>
-        <tbody class="table">${rowsHtml}</tbody>
-      </table>
-    </div>`;
+	<nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
+		<div class="input">
+		<label class="sr-only" for="year-picker">Année</label>
+		<input
+			id="year-picker"
+			type="number"
+			min="${MIN_YEAR}"
+			max="${MAX_YEAR}"
+			step="1"
+			value="${year}"
+			inputmode="numeric"
+		/>
+		</div>
+	</nav>
+	<div>
+		<table class="table liturgical-calendar">
+		<thead>
+			<tr>
+			<th>Doy</th>
+			<th>Date</th>
+			<th>Celebrationes</th>
+			</tr>
+		</thead>
+		<tbody class="table">${rowsHtml}</tbody>
+		</table>
+	</div>`;
+
+	const yearPicker = yearContent.querySelector("#year-picker");
+	const navigateToYear = () => {
+		const nextYear = clampYear(yearPicker.valueAsNumber);
+		if (nextYear === null || nextYear === year) return;
+		window.location.assign(`${APP_ROOT}${nextYear}`);
+	};
+
+	yearPicker.addEventListener("change", navigateToYear);
+	yearPicker.addEventListener("keydown", (event) => {
+		if (event.key === "Enter") {
+			event.preventDefault();
+			navigateToYear();
+		}
+	});
 
 	yearContent.hidden = false;
 }
@@ -803,8 +847,8 @@ function renderDay(year, month, day, exports, memory) {
 	const occFlags = ev.getUint8(4);
 	const secCount = ev.getUint8(5);
 
-	const prev = doyToMonthDay(Math.max(0, doy - 1));
-	const next = doyToMonthDay(Math.min(365, doy + 1));
+	const prev = doyToMonthDay(adjacentCivilDoy(year, doy, -1));
+	const next = doyToMonthDay(adjacentCivilDoy(year, doy, 1));
 	const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`;
 	const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`;
 
@@ -817,7 +861,7 @@ function renderDay(year, month, day, exports, memory) {
         <a class="button" href="${nextHref}">Jour suivant</a>
       </nav>`;
 
-	if (primaryIndex != 0) {
+	if (primaryIndex !== 0) {
 		let feastFlags = 0,
 			feastId = 0;
 
@@ -848,17 +892,17 @@ function renderDay(year, month, day, exports, memory) {
 		html += `</caption>`;
 		html += `<tbody>`;
 		html += `<tr><td>Feast ID</td><td>0x${feastId.toString(16).toUpperCase().padStart(4, "0")}</td></tr>
-        <tr><td>Précédence</td><td>${PRECEDENCE[precedence] ?? precedence} (${precedence + 1})</td></tr>
+        <tr><td>Precedence</td><td>${PRECEDENCE[precedence] ?? precedence} (${precedence + 1})</td></tr>
         <tr><td>Statut</td><td>${DISPOSITION[disposition]}</td></tr>
         <tr><td>Nature</td><td>${NATURE[nature] ?? nature}</td></tr>
-        <tr><td>Couleur</td><td>${COLOR[color] ?? color}</td></tr>`;
+        <tr><td>Color</td><td>${COLOR[color] ?? color}</td></tr>`;
 
 		if (hasVigil)
 			html += `<tr><td>Vigile propre</td><td>oui (invariant)</td></tr>`;
 		if (hasVesperaeI) html += `<tr><td>Vêpres I</td><td>ce soir</td></tr>`;
 		if (hasVigilia) html += `<tr><td>Vigile</td><td>ce soir</td></tr>`;
 
-		html += `<tr><td>Période</td><td>${PERIOD[period] ?? period}</td></tr>`;
+		html += `<tr><td>Period</td><td>${PERIOD[period] ?? period}</td></tr>`;
 		html += `</tbody>`;
 		html += `</table>`;
 		html += `</div>`;
@@ -873,7 +917,7 @@ function renderDay(year, month, day, exports, memory) {
 				secCount * 2,
 			);
 
-			html += `<h2 class="h3">Célébrations secondaires du jour</h2>`;
+			html += `<h2 class="h3">Célébrations secondaires ou omises</h2>`;
 			html += `<div class="grid3 gap">`;
 
 			for (let i = 0; i < secCount; i++) {
@@ -895,10 +939,10 @@ function renderDay(year, month, day, exports, memory) {
 				html += `</caption>`;
 				html += `<tbody>`;
 				html += `<tr><td>Feast ID</td><td>0x${resSec.feastId.toString(16).toUpperCase().padStart(4, "0")}</td></tr>`;
-				html += `<tr><td>Précédence</td><td>${PRECEDENCE[sf.precedence] ?? sf.precedence} (${sf.precedence + 1})</td></tr>`;
-				html += `<tr><td>Statut</td><td>${DISPOSITION[sf.disposition]}</td></tr>`;
+				html += `<tr><td>Precedence</td><td>${PRECEDENCE[sf.precedence] ?? sf.precedence} (${sf.precedence + 1})</td></tr>`;
 				html += `<tr><td>Nature</td><td>${NATURE[sf.nature] ?? sf.nature}</td></tr>`;
-				html += `<tr><td>Couleur</td><td>${COLOR[sf.color] ?? sf.color}</td></tr>`;
+				html += `<tr><td>Color</td><td>${COLOR[sf.color] ?? sf.color}</td></tr>`;
+				html += `<tr><td>Disposition</td><td>${DISPOSITION[sf.disposition]}</td></tr>`;
 				html += `</tbody>`;
 				html += `</table>`;
 				html += `</div>`;
