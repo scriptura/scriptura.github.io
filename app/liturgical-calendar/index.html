@@ -1,99 +1,81 @@
 <!doctype html>
 <html lang="fr">
-
-<head>
-  <meta charset="utf-8" />
-  <title>Scriptura . Calendarium Liturgicum</title>
-  <meta name="description" content="Un framework front-end permettant de créer des applications web." />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#333" />
-  <link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials" />
-  <link rel="shortcut icon" href="/favicons/favicon.ico" />
-  <link rel="icon" type="image/svg+xml" href="/favicons/favicon.svg" />
-  <link rel="icon" type="image/png" href="/favicons/favicon.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png" />
-  <link rel="mask-icon" href="/favicons/safari-pinned-tab.svg" color="#5bbad5" />
-  <link rel="stylesheet" href="/styles/main.css" media="screen" />
-  <link rel="stylesheet" href="liturgical-calendar.css" media="screen" />
-  <link rel="stylesheet" href="/styles/main.css" media="screen" />
-  <link rel="stylesheet" href="/styles/print.css" media="print" />
-  <link rel="preload" href="/fonts/notoSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="/fonts/notoSerif-Regular.woff2" as="font" type="font/woff2" crossorigin />
-</head>
-
-<body class="type-index">
-  <a class="sr-only" href="#main">Aller au contenu</a>
-  <main id="main" role="main">
-    <article>
-      <header>
-        <h1 class="main-heading" id="h1">Calendarium Romanum Generale</h1>
-      </header>
-      <p id="status">Chargement…</p>
-      <div id="calendar-switcher" class="flex gap gap-bottom" role="group" aria-label="Calendrier"></div>
-      <div id="lang-switcher" class="flex gap gap-bottom" role="group" aria-label="Langue"></div>
-      <div id="year-content" hidden></div>
-      <div id="day-content" hidden></div>
-    </article>
-    <aside>
-      <h2 class="h3">À propos</h2>
-      <div class="grid2 s-grid1 m-grid1 gap gap-top">
-        <div class="grid gap">
-
-          <div class="message-highlight">
-            <svg class="icon" aria-hidden="true">
-              <use href="/sprites/util.svg#info"></use>
-            </svg>
-            <div>
-              <p>Moteur de référence pour le calendrier liturgique catholique (rite romain, <em>Novus Ordo</em>,
-                1969–2399). Un compilateur résout les règles liturgiques à la compilation, un runtime minimal lit le
-                résultat en temps constant.</p>
-            </div>
-          </div>
-
-          <div class="message-highlight">
-            <svg class="icon" aria-hidden="true">
-              <use href="/sprites/util.svg#info"></use>
-            </svg>
-            <div><p>Cette démonstration exploite le moteur Rust via WebAssembly (WASM).</pp></div>
-          </div>
-
-          <div class="message-highlight" style="--bg-color:hsl(12, 63%, 49%)">
-            <svg class="icon" aria-hidden="true">
-              <use href="/sprites/util.svg#quotes-left"></use>
-            </svg>
-            <blockquote>
-              <p>La donnée liturgique n'est pas un algorithme perpétuel, mais une vue matérialisée d'un état du droit à
-                un instant T.</p>
-            </blockquote>
-          </div>
-
+  <head>
+    <meta charset="utf-8" />
+      <script>
+      // Compute <base href> before any relative URL is resolved.
+      // Same logic as 404.html, so both pages share identical base semantics.
+      (() => {
+        let base = "/";
+        if (/\.github\.io$/.test(location.hostname)) {
+          const m = location.pathname.match(/^(\/[^/]+\/)/);
+          if (m) base = m[1];
+        }
+        document.write(`<base href="${base}">`);
+      })();
+    </script>
+    <title>Scriptura . Calendarium Liturgicum</title>
+    <meta name="description" content="Un framework front-end permettant de créer des applications web." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#333" />
+    <link rel="manifest" href="./app.webmanifest" crossorigin="use-credentials" />
+    <link rel="shortcut icon" href="./favicons/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="./favicons/favicon.svg" />
+    <link rel="icon" type="image/png" href="./favicons/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./favicons/apple-touch-icon.png" />
+    <link rel="mask-icon" href="./favicons/safari-pinned-tab.svg" color="#5bbad5" />
+    <link rel="stylesheet" href="./styles/main.css" media="screen" />
+    <link rel="stylesheet" href="./styles/liturgical-calendar.css" media="screen" />
+    <link rel="preload" href="./fonts/openSans-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body class="type-index">
+    <a class="sr-only" href="#main">Aller au contenu</a>
+    <main id="main">
+      <article>
+        <header>
+          <h1 class="main-heading" id="h1">Calendarium Romanum Generale</h1>
+        </header>
+        <p id="status">Chargement…</p>
+        <nav class="flex gap gap-bottom" aria-label="Contrôles du calendrier">
+          <div id="lang-switcher" class="flex gap" role="group" aria-label="Langue"></div>
+          <div id="calendar-switcher" role="group" aria-label="Calendrier"></div>
+          <div id="year-picker-slot" role="group" aria-label="Année"></div>
+        </nav>
+        <div id="year-view" hidden>
+          <div id="year-table"></div>
         </div>
-      </div>
-    </aside>
-  </main>
-  <footer class="footer" role="contentinfo">
-    <div class="wrap">
-      <div>
-        <p>liturgical-calendar</p>
-      </div>
-      <p>Created by <a class="author" href="https://www.linkedin.com/in/olivier-chavarin/">Olivier Chavarin</a></p>
-      <p>Since 2026</p>
-    </div>
-  </footer>
-  <div class="alert">
-    <noscript>
+        <div id="day-view" hidden>
+          <div id="day-nav"></div>
+          <div id="day-primary"></div>
+          <div id="day-secondary"></div>
+        </div>
+        <div id="error-view" hidden></div>
+      </article>
+    </main>
+    <footer class="footer" role="contentinfo">
       <div class="wrap">
-        <div class="mm" role="alert">
-          <svg class="icon" aria-hidden="true">
-            <use href="sprites/util.svg#warning"></use>
-          </svg>
-          <p>Javascript est désactivé dans votre navigateur. Afin de bénéficier de toutes les fonctionnalités du site,
-            réactivez cette option dans vos paramètres.</p>
+        <div>
+          <p>liturgical-calendar</p>
         </div>
+        <p>Created by <a class="author" href="https://www.linkedin.com/in/olivier-chavarin/">Olivier Chavarin</a></p>
+        <p>Since 2026</p>
       </div>
-    </noscript>
-  </div>
-  <script type="module" src="/app/liturgical-calendar/app.js"></script>
-</body>
-
+    </footer>
+    <div class="alert">
+      <noscript>
+        <div class="wrap">
+          <div class="mm" role="alert">
+            <svg class="icon" aria-hidden="true">
+              <use href="./sprites/util.svg#warning"></use>
+            </svg>
+            <p>
+              Javascript est désactivé dans votre navigateur. Afin de bénéficier de toutes les fonctionnalités du site, réactivez cette
+              option dans vos paramètres.
+            </p>
+          </div>
+        </div>
+      </noscript>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
 </html>

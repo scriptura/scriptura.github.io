@@ -593,9 +593,33 @@ function detectRoute() {
 	return { type: "not-found" };
 }
 
+/**
+ * Année à afficher dans le picker pour une route donnée.
+ * Année / jour : l'année de la route.
+ * 404 : année courante (permet de rebondir vers une année valide).
+ */
+function getYearForPicker(route) {
+	if (route.type === "year" || route.type === "day") return route.year;
+	return new Date().getFullYear();
+}
+
+/**
+ * Monte (ou remonte) le picker d'année dans son slot global.
+ * Appelé à chaque changement de route, indépendamment de la vue affichée.
+ */
+function syncYearPicker(route) {
+	const slot = document.getElementById("year-picker-slot");
+	if (!slot) return;
+	mountYearPicker(slot, getYearForPicker(route));
+}
+
 function renderCurrentRoute() {
 	const { exports, memory } = engine;
 	const route = detectRoute();
+
+	// Le picker est un composant global : il est synchronisé avant le rendu
+	// de la vue, quelle que soit la route.
+	syncYearPicker(route);
 
 	if (route.type === "not-found") {
 		renderNotFound();
@@ -666,7 +690,20 @@ function resolveById(exports, memory, feastId, year) {
 	return { label, annotation };
 }
 
-function resolveSecondary(exports, memory, registryIndex, year) {
+// ── Lecture des données (WASM → objets JS) ───────────────────────────────────
+
+/**
+ * Lit un feast par son index dans le registre (primaire ou secondaire).
+ * Retourne `null` si `kal_wasm_read_feast` échoue.
+ *
+ * @param {object}  exports
+ * @param {WebAssembly.Memory} memory
+ * @param {number}  registryIndex - index dans le Feast registry
+ * @param {number}  year
+ * @returns {object|null} `{ feastId, label, annotation, precedence, color,
+ *                           disposition, nature, hasVigil }`
+ */
+function readFeast(exports, memory, registryIndex, year) {
 	if (exports.kal_wasm_read_feast(registryIndex) !== KAL_ENGINE_OK) return null;
 
 	const fv = new DataView(memory.buffer, exports.kal_wasm_feast_ptr(), 4);
@@ -674,12 +711,189 @@ function resolveSecondary(exports, memory, registryIndex, year) {
 	const feastFlags = fv.getUint16(2, true);
 
 	const res = resolveById(exports, memory, feastId, year);
-	if (!res) return null;
+	const flags = decodeFeastFlags(feastFlags);
 
-	return { ...res, feastId, feastFlags };
+	return {
+		feastId,
+		...flags,
+		label:
+			res?.label ?? `Fête inconnue (0x${feastId.toString(16).toUpperCase()})`,
+		annotation: res?.annotation ?? null,
+	};
 }
 
-// ── Vue annuelle ──────────────────────────────────────────────────────────────
+/**
+ * Collecte les feasts secondaires d'une entrée de timeline.
+ *
+ * @returns {object[]} tableau de feasts (éventuellement vide)
+ */
+function collectSecondaryFeasts(exports, memory, secOffset, secCount, year) {
+	if (secCount === 0) return [];
+	if (exports.kal_wasm_read_secondary(secOffset, secCount) !== KAL_ENGINE_OK)
+		return [];
+
+	const sv = new DataView(
+		memory.buffer,
+		exports.kal_wasm_secondary_ptr(),
+		secCount * 2,
+	);
+	const feasts = [];
+
+	for (let i = 0; i < secCount; i++) {
+		const ridx = sv.getUint16(i * 2, true);
+		if (ridx === 0) continue;
+
+		const feast = readFeast(exports, memory, ridx, year);
+		if (feast) feasts.push(feast);
+	}
+
+	return feasts;
+}
+
+// ── Composants de rendu (HTML découplé des données) ──────────────────────────
+
+/**
+ * Tableau de détail pour un feast (primaire ou secondaire).
+ *
+ * @param {object} feast   - objet issu de `readFeast`
+ * @param {object} [opts]
+ * @param {string} [opts.dispositionLabel="Statut"] - libellé de la ligne disposition
+ * @param {boolean} [opts.showOccurrence=false]      - ajoute les lignes Vêpres I / Vigile
+ * @param {boolean} [opts.showPeriod=false]          - ajoute la ligne Period
+ * @returns {string} HTML
+ */
+function renderFeastDetailTable(
+	feast,
+	{
+		dispositionLabel = "Statut",
+		showOccurrence = false,
+		showPeriod = false,
+	} = {},
+) {
+	const colorCss = COLOR_CSS[feast.color] ?? "";
+	const caption = feast.annotation
+		? `${feast.label}. ${renderMarkdown(feast.annotation)}`
+		: feast.label;
+
+	let rows = "";
+	rows += `<tr><td>Feast ID</td><td>0x${feast.feastId.toString(16).toUpperCase().padStart(4, "0")}</td></tr>`;
+	rows += `<tr><td>Precedence</td><td>${PRECEDENCE[feast.precedence] ?? feast.precedence} (${feast.precedence + 1})</td></tr>`;
+	rows += `<tr><td>${dispositionLabel}</td><td>${DISPOSITION[feast.disposition]}</td></tr>`;
+	rows += `<tr><td>Nature</td><td>${NATURE[feast.nature] ?? feast.nature}</td></tr>`;
+	rows += `<tr><td>Color</td><td>${COLOR[feast.color] ?? feast.color}</td></tr>`;
+
+	if (showOccurrence) {
+		if (feast.hasVigil)
+			rows += `<tr><td>Vigile propre</td><td>oui (invariant)</td></tr>`;
+		if (feast.hasVesperaeI)
+			rows += `<tr><td>Vêpres I</td><td>ce soir</td></tr>`;
+		if (feast.hasVigilia) rows += `<tr><td>Vigile</td><td>ce soir</td></tr>`;
+	}
+
+	if (showPeriod) {
+		rows += `<tr><td>Period</td><td>${PERIOD[feast.period] ?? feast.period}</td></tr>`;
+	}
+
+	return `<table class="table liturgical-calendar">
+		<caption class="h4 color-${colorCss}">${caption}</caption>
+		<tbody>${rows}</tbody>
+	</table>`;
+}
+
+/**
+ * Navigation jour précédent / vue annuelle / jour suivant.
+ * @returns {string} HTML
+ */
+function buildDayNav(year, month, day) {
+	const doy = dateToDoy(year, month, day);
+	const prev = doyToMonthDay(adjacentCivilDoy(year, doy, -1));
+	const next = doyToMonthDay(adjacentCivilDoy(year, doy, 1));
+	const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`;
+	const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`;
+
+	return `<nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
+		<a class="button" href="${prevHref}">Jour précédent</a>
+		<a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
+		<a class="button" href="${nextHref}">Jour suivant</a>
+	</nav>`;
+}
+
+/**
+ * Message "pas de célébration" (jour vide).
+ * @returns {string} HTML
+ */
+function renderEmptyDay() {
+	return '<div class="message-highlight"><svg class="icon" role="img" focusable="false"><use href="/sprites/util.svg#pencil"></use></svg><div><p>Pas de célébration répertoriée pour cette date.</p></div></div>';
+}
+
+const YEAR_MIN = 1969;
+const YEAR_MAX = 2399;
+
+function clampYear(value) {
+	if (!Number.isInteger(value)) return null;
+	if (value < YEAR_MIN) return YEAR_MIN;
+	if (value > YEAR_MAX) return YEAR_MAX;
+	return value;
+}
+
+/**
+ * Monte le sélecteur d'année dans `container` et attache ses événements.
+ * Le conteneur est supposé déjà contextuellement dans un `<nav>` (barre de
+ * contrôles) : on n'émet pas de nav imbriqué.
+ */
+function mountYearPicker(container, year) {
+	container.innerHTML = `<div class="input">
+		<label class="sr-only" for="year-picker">Année</label>
+		<input id="year-picker" type="number" min="${YEAR_MIN}" max="${YEAR_MAX}" step="1" value="${year}" inputmode="numeric" />
+	</div>`;
+
+	const input = container.querySelector("#year-picker");
+	const navigate = () => {
+		const next = clampYear(input.valueAsNumber);
+		if (next === null || next === year) return;
+		window.location.assign(`${APP_ROOT}${next}`);
+	};
+
+	input.addEventListener("change", navigate);
+	input.addEventListener("keydown", (event) => {
+		if (event.key === "Enter") {
+			event.preventDefault();
+			navigate();
+		}
+	});
+}
+
+/**
+ * Structure du tableau annuel.
+ * @returns {string} HTML
+ */
+function buildYearTable(rowsHtml) {
+	return `<table class="table liturgical-calendar">
+		<thead>
+			<tr>
+				<th>Doy</th>
+				<th>Date</th>
+				<th>Celebrationes</th>
+			</tr>
+		</thead>
+		<tbody class="table">${rowsHtml}</tbody>
+	</table>`;
+}
+
+/**
+ * Une ligne du tableau annuel.
+ * @returns {string} HTML
+ */
+function renderYearRow({ year, doy, month, day, colorCss, featsHtml }) {
+	const href = `${APP_ROOT}${year}/${zeroPad(month)}/${zeroPad(day)}`;
+	return `<tr>
+		<td class="doy"><a id="doy-${doy}" href="#doy-${doy}">${doy}</a></td>
+		<td class="date"><a href="${href}">${zeroPad(day)}/${zeroPad(month)}</a></td>
+		<td class="feasts">${featsHtml}</td>
+	</tr>`;
+}
+
+// ── Vues (orchestration : lisent les données, montent les composants) ────────
 
 function renderYear(year, exports, memory) {
 	document.title = `Calendarium ${year}`;
@@ -688,8 +902,12 @@ function renderYear(year, exports, memory) {
 	document.getElementById("h1").innerHTML =
 		`Calendarium Romanum Generale <span>. pro ${year}</span>`;
 
-	const yearContent = document.getElementById("year-content");
-	document.getElementById("day-content").hidden = true;
+	// Visibilité des vues
+	document.getElementById("day-view").hidden = true;
+	document.getElementById("error-view").hidden = true;
+	document.getElementById("year-view").hidden = false;
+
+	const yearTableEl = document.getElementById("year-table");
 
 	const entryPtr = exports.kal_wasm_entry_ptr();
 	const feastPtr = exports.kal_wasm_feast_ptr();
@@ -706,8 +924,8 @@ function renderYear(year, exports, memory) {
 
 		if (primaryIndex === 0) continue;
 
+		// Couleur du feast primaire (lecture directe pour éviter un resolveById inutile)
 		let colorCss = "";
-
 		if (exports.kal_wasm_read_feast(primaryIndex) === KAL_ENGINE_OK) {
 			const fv = new DataView(memory.buffer, feastPtr, 4);
 			const color = (fv.getUint16(2, true) >> 4) & 0x000f;
@@ -715,8 +933,6 @@ function renderYear(year, exports, memory) {
 		}
 
 		const { month, day } = doyToMonthDay(doy);
-		const href = `${APP_ROOT}${year}/${zeroPad(month)}/${zeroPad(day)}`;
-
 		let featsHtml = "";
 
 		const labelRc = exports.kal_wasm_get_label(year, doy);
@@ -735,94 +951,38 @@ function renderYear(year, exports, memory) {
 			featsHtml += `<p class="color-${colorCss}">${label}</p>`;
 		}
 
-		if (
-			secCount > 0 &&
-			exports.kal_wasm_read_secondary(secOffset, secCount) === KAL_ENGINE_OK
-		) {
-			const sv = new DataView(
-				memory.buffer,
-				exports.kal_wasm_secondary_ptr(),
-				secCount * 2,
-			);
-
-			for (let i = 0; i < secCount; i++) {
-				const ridx = sv.getUint16(i * 2, true);
-				if (ridx === 0) continue;
-
-				const res = resolveSecondary(exports, memory, ridx, year);
-				if (!res) continue;
-
-				const secColor =
-					COLOR_CSS[decodeFeastFlags(res.feastFlags).color] ?? "";
-				featsHtml += `<p class="secondary color-${secColor}">${res.label}</p>`;
-			}
+		const secondaries = collectSecondaryFeasts(
+			exports,
+			memory,
+			secOffset,
+			secCount,
+			year,
+		);
+		for (const sec of secondaries) {
+			const secColor = COLOR_CSS[sec.color] ?? "";
+			featsHtml += `<p class="secondary color-${secColor}">${sec.label}</p>`;
 		}
 
-		rowsHtml += `<tr>
-            <td class="doy"><a id="doy-${doy}" href="#doy-${doy}">${doy}</a></td>
-            <td class="date"><a href="${href}">${zeroPad(day)}/${zeroPad(month)}</a></td>
-            <td class="feasts">${featsHtml}</td>
-        </tr>`;
+		rowsHtml += renderYearRow({
+			year,
+			doy,
+			month,
+			day,
+			colorCss,
+			featsHtml,
+		});
 	}
 
-	const MIN_YEAR = 1969;
-	const MAX_YEAR = 2399;
-
-	const clampYear = (value) => {
-		if (!Number.isInteger(value)) return null;
-		return value < MIN_YEAR ? MIN_YEAR : value > MAX_YEAR ? MAX_YEAR : value;
-	};
-
-	yearContent.innerHTML = `
-	<nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
-		<div class="input">
-		<label class="sr-only" for="year-picker">Année</label>
-		<input
-			id="year-picker"
-			type="number"
-			min="${MIN_YEAR}"
-			max="${MAX_YEAR}"
-			step="1"
-			value="${year}"
-			inputmode="numeric"
-		/>
-		</div>
-	</nav>
-	<div>
-		<table class="table liturgical-calendar">
-		<thead>
-			<tr>
-			<th>Doy</th>
-			<th>Date</th>
-			<th>Celebrationes</th>
-			</tr>
-		</thead>
-		<tbody class="table">${rowsHtml}</tbody>
-		</table>
-	</div>`;
-
-	const yearPicker = yearContent.querySelector("#year-picker");
-	const navigateToYear = () => {
-		const nextYear = clampYear(yearPicker.valueAsNumber);
-		if (nextYear === null || nextYear === year) return;
-		window.location.assign(`${APP_ROOT}${nextYear}`);
-	};
-
-	yearPicker.addEventListener("change", navigateToYear);
-	yearPicker.addEventListener("keydown", (event) => {
-		if (event.key === "Enter") {
-			event.preventDefault();
-			navigateToYear();
-		}
-	});
-
-	yearContent.hidden = false;
+	// Le picker d'année n'est plus monté ici : il vit dans #year-picker-slot
+	// via syncYearPicker(), appelé par renderCurrentRoute().
+	yearTableEl.innerHTML = buildYearTable(rowsHtml);
 }
 
-// ── Vue journalière ─────────────────────────────────────────────────────────
-
 function renderDay(year, month, day, exports, memory) {
-	document.getElementById("year-content").hidden = true;
+	// Visibilité des vues
+	document.getElementById("year-view").hidden = true;
+	document.getElementById("error-view").hidden = true;
+	document.getElementById("day-view").hidden = false;
 
 	const doy = dateToDoy(year, month, day);
 	document.title = `${zeroPad(day)}/${zeroPad(month)}/${year}`;
@@ -831,151 +991,84 @@ function renderDay(year, month, day, exports, memory) {
 	document.getElementById("h1").innerHTML =
 		`Calendarium Romanum Generale <span>. ${formatDateLong(year, month, day)}</span>`;
 
-	const entryPtr = exports.kal_wasm_entry_ptr();
-	const feastPtr = exports.kal_wasm_feast_ptr();
-	const container = document.getElementById("day-content");
+	const navEl = document.getElementById("day-nav");
+	const primaryEl = document.getElementById("day-primary");
+	const secondaryEl = document.getElementById("day-secondary");
+
+	navEl.innerHTML = buildDayNav(year, month, day);
 
 	if (exports.kal_wasm_read_day(year, doy) !== KAL_ENGINE_OK) {
-		container.textContent = "Erreur lecture entrée";
-		container.hidden = false;
+		primaryEl.textContent = "Erreur lecture entrée";
+		secondaryEl.innerHTML = "";
 		return;
 	}
 
-	const ev = new DataView(memory.buffer, entryPtr, 8);
+	const ev = new DataView(memory.buffer, exports.kal_wasm_entry_ptr(), 8);
 	const primaryIndex = ev.getUint16(0, true);
 	const secOffset = ev.getUint16(2, true);
 	const occFlags = ev.getUint8(4);
 	const secCount = ev.getUint8(5);
 
-	const prev = doyToMonthDay(adjacentCivilDoy(year, doy, -1));
-	const next = doyToMonthDay(adjacentCivilDoy(year, doy, 1));
-	const prevHref = `${APP_ROOT}${year}/${zeroPad(prev.month)}/${zeroPad(prev.day)}`;
-	const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`;
+	const { hasVesperaeI, hasVigilia } = decodeOccurrenceFlags(occFlags);
 
-	let html = "";
-
-	html += `
-      <nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
-        <a class="button" href="${prevHref}">Jour précédent</a>
-        <a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
-        <a class="button" href="${nextHref}">Jour suivant</a>
-      </nav>`;
-
-	if (primaryIndex !== 0) {
-		let feastFlags = 0,
-			feastId = 0;
-
-		if (exports.kal_wasm_read_feast(primaryIndex) === KAL_ENGINE_OK) {
-			const fv = new DataView(memory.buffer, feastPtr, 4);
-			feastId = fv.getUint16(0, true);
-			feastFlags = fv.getUint16(2, true);
-		}
-
-		const { precedence, color, disposition, nature, hasVigil } =
-			decodeFeastFlags(feastFlags);
-		const period = exports.kal_wasm_entry_liturgical_period();
-		const { hasVesperaeI, hasVigilia } = decodeOccurrenceFlags(occFlags);
-
-		const res = resolveById(exports, memory, feastId, year);
-		const label = res
-			? res.label
-			: `Fête inconnue (0x${feastId.toString(16).toUpperCase()})`;
-		const annotation = res ? res.annotation : null;
-
-		html += `<div class="grid3 gap gap-top gap-bottom">`;
-		html += `<table class="table liturgical-calendar">`;
-		html += `<caption class="h4 color-${COLOR_CSS[color] ?? ""}">`;
-		html += `${label}`;
-
-		if (annotation) html += `. ${renderMarkdown(annotation)}`;
-
-		html += `</caption>`;
-		html += `<tbody>`;
-		html += `<tr><td>Feast ID</td><td>0x${feastId.toString(16).toUpperCase().padStart(4, "0")}</td></tr>
-        <tr><td>Precedence</td><td>${PRECEDENCE[precedence] ?? precedence} (${precedence + 1})</td></tr>
-        <tr><td>Statut</td><td>${DISPOSITION[disposition]}</td></tr>
-        <tr><td>Nature</td><td>${NATURE[nature] ?? nature}</td></tr>
-        <tr><td>Color</td><td>${COLOR[color] ?? color}</td></tr>`;
-
-		if (hasVigil)
-			html += `<tr><td>Vigile propre</td><td>oui (invariant)</td></tr>`;
-		if (hasVesperaeI) html += `<tr><td>Vêpres I</td><td>ce soir</td></tr>`;
-		if (hasVigilia) html += `<tr><td>Vigile</td><td>ce soir</td></tr>`;
-
-		html += `<tr><td>Period</td><td>${PERIOD[period] ?? period}</td></tr>`;
-		html += `</tbody>`;
-		html += `</table>`;
-		html += `</div>`;
-
-		if (
-			secCount > 0 &&
-			exports.kal_wasm_read_secondary(secOffset, secCount) === KAL_ENGINE_OK
-		) {
-			const sv = new DataView(
-				memory.buffer,
-				exports.kal_wasm_secondary_ptr(),
-				secCount * 2,
-			);
-
-			html += `<h2 class="h3">Célébrations secondaires ou omises</h2>`;
-			html += `<div class="grid3 gap">`;
-
-			for (let i = 0; i < secCount; i++) {
-				const ridx = sv.getUint16(i * 2, true);
-				if (ridx === 0) continue;
-
-				const resSec = resolveSecondary(exports, memory, ridx, year);
-				if (!resSec) continue;
-
-				const sf = decodeFeastFlags(resSec.feastFlags);
-
-				html += `<div>`;
-				html += `<table class="table liturgical-calendar">`;
-				html += `<caption class="h4 color-${COLOR_CSS[sf.color] ?? ""}">`;
-				html += `${resSec.label}`;
-
-				if (resSec.annotation) html += `. ${renderMarkdown(resSec.annotation)}`;
-
-				html += `</caption>`;
-				html += `<tbody>`;
-				html += `<tr><td>Feast ID</td><td>0x${resSec.feastId.toString(16).toUpperCase().padStart(4, "0")}</td></tr>`;
-				html += `<tr><td>Precedence</td><td>${PRECEDENCE[sf.precedence] ?? sf.precedence} (${sf.precedence + 1})</td></tr>`;
-				html += `<tr><td>Nature</td><td>${NATURE[sf.nature] ?? sf.nature}</td></tr>`;
-				html += `<tr><td>Color</td><td>${COLOR[sf.color] ?? sf.color}</td></tr>`;
-				html += `<tr><td>Disposition</td><td>${DISPOSITION[sf.disposition]}</td></tr>`;
-				html += `</tbody>`;
-				html += `</table>`;
-				html += `</div>`;
-			}
-
-			html += `</div>`;
-		}
-	} else {
-		html +=
-			'<div class="message-highlight"><svg class="icon" role="img" focusable="false"><use href="/sprites/util.svg#pencil"></use></svg><div><p>Pas de célébration répertoriée pour cette date.</p></div></div>';
+	if (primaryIndex === 0) {
+		primaryEl.innerHTML = renderEmptyDay();
+		secondaryEl.innerHTML = "";
+		return;
 	}
 
-	container.innerHTML = html;
-	container.hidden = false;
-}
+	const feastData = readFeast(exports, memory, primaryIndex, year);
+	const primary = feastData
+		? {
+				...feastData,
+				hasVesperaeI,
+				hasVigilia,
+				period: exports.kal_wasm_entry_liturgical_period(),
+			}
+		: null;
 
-// ── Vue 404 ──────────────────────────────────────────────────────────────────
+	if (primary) {
+		primaryEl.innerHTML = `<div class="grid3 gap gap-top gap-bottom">${renderFeastDetailTable(primary, { showOccurrence: true, showPeriod: true })}</div>`;
+	} else {
+		primaryEl.innerHTML = renderEmptyDay();
+	}
+
+	const secondaries = collectSecondaryFeasts(
+		exports,
+		memory,
+		secOffset,
+		secCount,
+		year,
+	);
+
+	if (secondaries.length > 0) {
+		const cards = secondaries
+			.map(
+				(sec) =>
+					`<div>${renderFeastDetailTable(sec, { dispositionLabel: "Disposition" })}</div>`,
+			)
+			.join("");
+		secondaryEl.innerHTML = `<h2 class="h3">Célébrations secondaires ou omises</h2>
+			<div class="grid3 gap">${cards}</div>`;
+	} else {
+		secondaryEl.innerHTML = "";
+	}
+}
 
 function renderNotFound() {
 	document.title = "Calendarium — 404";
 
 	document.getElementById("h1").innerHTML = "Calendarium Romanum Generale";
 
-	const yearContent = document.getElementById("year-content");
-	const dayContent = document.getElementById("day-content");
+	document.getElementById("year-view").hidden = true;
+	document.getElementById("day-view").hidden = true;
+	document.getElementById("error-view").hidden = false;
 
-	yearContent.hidden = true;
-	dayContent.hidden = false;
-	dayContent.innerHTML = `
-    <div class="message-highlight">
-      <p>Page introuvable.</p>
-      <p><a class="button" href="${APP_ROOT}">Retour au calendrier</a></p>
-    </div>`;
+	document.getElementById("error-view").innerHTML = `
+		<div class="message-highlight">
+			<p>Page introuvable.</p>
+			<p><a class="button" href="${APP_ROOT}">Retour au calendrier</a></p>
+		</div>`;
 }
 
 // ── Initialisation ───────────────────────────────────────────────────────────
