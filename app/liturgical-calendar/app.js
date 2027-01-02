@@ -812,8 +812,8 @@ function buildDayNav(year, month, day) {
 	const nextHref = `${APP_ROOT}${year}/${zeroPad(next.month)}/${zeroPad(next.day)}`;
 
 	return `<nav class="liturgical-calendar-navigation flex gap gap-bottom text-center">
-		<a class="button" href="${prevHref}">Jour précédent</a>
 		<a class="button" href="${APP_ROOT}${year}">Vue annuelle</a>
+		<a class="button" href="${prevHref}">Jour précédent</a>
 		<a class="button" href="${nextHref}">Jour suivant</a>
 	</nav>`;
 }
