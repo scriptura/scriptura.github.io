@@ -24,21 +24,11 @@
  * Le choix de ces deux dimensions est indépendant.
  */
 
-// Dossier du script (source de vérité pour les assets : CSS, JS, WASM).
-// Utilisé pour construire WASM_URL et ARTIFACTS_ROOT, qui doivent toujours
-// pointer vers l'endroit où les fichiers sont physiquement servis.
-const SCRIPT_ROOT = new URL(".", import.meta.url).pathname;
+const APP_ROOT = new URL(".", import.meta.url).pathname;
 
-// Racine des URLs de NAVIGATION (liens internes, picker).
-// - Si l'URL courante est sous le préfixe du script (cas GH Pages), on garde
-//   le préfixe pour rester cohérent.
-// - Sinon (cas local où l'utilisateur navigue à /2027, /2027/01/03), on utilise
-//   "/" pour des URLs propres.
-const APP_ROOT = location.pathname.startsWith(SCRIPT_ROOT) ? SCRIPT_ROOT : "/";
+const WASM_URL = `${APP_ROOT}liturgical_calendar_wasm.wasm`;
 
-const WASM_URL = `${SCRIPT_ROOT}liturgical_calendar_wasm.wasm`;
-
-const ARTIFACTS_ROOT = `${SCRIPT_ROOT}artifacts/`;
+const ARTIFACTS_ROOT = `${APP_ROOT}artifacts/`;
 
 // ── Catalogues statiques des datasets ────────────────────────────────────────
 
@@ -568,10 +558,7 @@ function detectRoute() {
 		raw = raw.slice(APP_ROOT.length);
 	}
 
-	// Retire les slashs en tête ET en queue : gère le cas GH Pages
-	// (préfixe retiré par APP_ROOT ci-dessus) et le cas local où
-	// l'URL ne porte pas le préfixe (raw = "/2027/01/03").
-	raw = raw.replace(/^\/+/, "").replace(/\/+$/, "");
+	raw = raw.replace(/\/$/, "");
 
 	if (raw === "") {
 		const now = new Date();
