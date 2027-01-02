@@ -73,6 +73,16 @@ const CALENDARS = [
 			en_EN: "romanus_dioecesana_sancti_stephani_en_EN.lits",
 		},
 	},
+	{
+		id: "praedicatorum",
+		label: "Ordo Praedcatorum",
+		kald: "romanus_alia_praedicatorum.kald",
+		lits: {
+			la: "romanus_alia_praedicatorum_la.lits",
+			fr_FR: "romanus_alia_praedicatorum_fr_FR.lits",
+			en_EN: "romanus_alia_praedicatorum_en_EN.lits",
+		},
+	},
 ];
 
 const LITS_VARIANTS = [
